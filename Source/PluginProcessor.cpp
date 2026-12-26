@@ -11,13 +11,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TB303AudioProcessor::createL
     l.add (std::make_unique<juce::AudioParameterChoice> ("wave", "Waveform",
            juce::StringArray { "Saw", "Square" }, 0));
     l.add (std::make_unique<P> ("cutoff", "Cutoff",
-           juce::NormalisableRange<float> (40.0f, 12000.0f, 0.0f, 0.3f), 800.0f));
+           juce::NormalisableRange<float> (200.0f, 5000.0f, 0.0f, 0.35f), 800.0f));   // как у 303: почти экспоненциальная ручка, макс. около 5 кГц
     l.add (std::make_unique<P> ("reso", "Resonance",
-           juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f));
+           juce::NormalisableRange<float> (0.0f, 1.0f, 0.0f, 1.8f), 0.5f));   // почти ничего в начале хода, свист только ближе к максимуму
     l.add (std::make_unique<P> ("envmod", "Env Mod",
-           juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f));
+           juce::NormalisableRange<float> (0.0f, 1.0f, 0.0f, 0.8f), 0.5f));
     l.add (std::make_unique<P> ("decay", "Decay",
-           juce::NormalisableRange<float> (0.05f, 2.0f, 0.0f, 0.5f), 0.3f));
+           juce::NormalisableRange<float> (0.2f, 2.0f, 0.0f, 0.5f), 0.3f));   // у 303 decay от 200 мс до 2 с
     l.add (std::make_unique<P> ("accent", "Accent",
            juce::NormalisableRange<float> (0.0f, 1.0f), 0.6f));
     l.add (std::make_unique<P> ("slide", "Slide Time",
@@ -251,7 +251,7 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         // Фильтр с огибающей и акцентом
         const float accentBoost = accentOn ? accentAmt : accentEnv * accentAmt;
-        const float envAmount = filtEnv * (envmod * 6000.0f + accentBoost * 4000.0f);
+        const float envAmount = filtEnv * (envmod * 3500.0f + accentBoost * 2500.0f);
         const float fc = cutoff + envAmount;
         const float rz = juce::jlimit (0.0f, 1.0f, reso + accentBoost * 0.2f);
         float y = processFilter (osc * 0.6f, fc, rz);
