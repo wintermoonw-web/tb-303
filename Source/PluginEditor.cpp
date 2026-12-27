@@ -2,10 +2,10 @@
 
 namespace
 {
-    const juce::Colour panelSilver  (0xffc9ccd0);
-    const juce::Colour panelDark    (0xff9da1a6);
-    const juce::Colour stripeOrange (0xfff08a24);
-    const juce::Colour inkDark      (0xff1d1d1f);
+    const juce::Colour panelSilver  (0xff2a3140);   // графитово-синяя панель, верх
+    const juce::Colour panelDark    (0xff151922);   // низ панели
+    const juce::Colour stripeOrange (0xff3ddc97);   // акцентная полоса
+    const juce::Colour inkDark      (0xffe8edf2);   // цвет надписей и делений
     const juce::Colour knobBlack    (0xff17171a);
 }
 
@@ -39,8 +39,8 @@ void TB303LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
     g.fillEllipse (centre.x - radius + 1.5f, centre.y - radius + 3.0f, diameter, diameter);
 
     // Корпус: чёрный колпачок с лёгким градиентом
-    juce::ColourGradient body (juce::Colour (0xff3a3a3f), centre.x - radius * 0.5f, centre.y - radius * 0.6f,
-                               knobBlack, centre.x + radius * 0.6f, centre.y + radius * 0.8f, false);
+    juce::ColourGradient body (juce::Colour (0xfff4f6f8), centre.x - radius * 0.5f, centre.y - radius * 0.6f,
+                               juce::Colour (0xff6d737c), centre.x + radius * 0.6f, centre.y + radius * 0.8f, false);
     g.setGradientFill (body);
     g.fillEllipse (centre.x - radius, centre.y - radius, diameter, diameter);
 
@@ -50,13 +50,14 @@ void TB303LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
 
     // Верхняя площадка
     const float topR = radius * 0.72f;
-    g.setColour (juce::Colour (0xff222226));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff9aa0a8), centre.x - topR, centre.y - topR,
+                                             juce::Colour (0xffe6e9ed), centre.x + topR, centre.y + topR, false));
     g.fillEllipse (centre.x - topR, centre.y - topR, topR * 2.0f, topR * 2.0f);
 
     // Белая метка-указатель
     juce::Path pointer;
     pointer.addRoundedRectangle (-1.8f, -radius + 3.0f, 3.6f, radius * 0.55f, 1.5f);
-    g.setColour (juce::Colours::white);
+    g.setColour (knobBlack);
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
 }
 
@@ -149,9 +150,9 @@ void TB303AudioProcessorEditor::paint (juce::Graphics& g)
     // Заголовок в стиле оригинала
     g.setColour (inkDark);
     g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
-    g.drawText ("ROLAND", 20, 10, 140, 30, juce::Justification::left);
+    g.drawText ("ACID BASS", 20, 10, 180, 30, juce::Justification::left);
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ("COMPUBASS LINE   TB-303", 130, 17, 300, 20, juce::Justification::left);
+    g.drawText ("MONO BASS SYNTH", 190, 17, 300, 20, juce::Justification::left);
 
     // Оранжевая полоса под заголовком
     g.setColour (stripeOrange);
