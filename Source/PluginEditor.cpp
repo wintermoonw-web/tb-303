@@ -2,10 +2,10 @@
 
 namespace
 {
-    const juce::Colour panelSilver  (0xff2a3140);   // графитово-синяя панель, верх
-    const juce::Colour panelDark    (0xff151922);   // низ панели
+    const juce::Colour panelSilver  (0xffdcdee1);   // светло-серебристая панель, верх
+    const juce::Colour panelDark    (0xffb4b8bd);   // низ панели
     const juce::Colour stripeOrange (0xff3ddc97);   // акцентная полоса
-    const juce::Colour inkDark      (0xffe8edf2);   // цвет надписей и делений
+    const juce::Colour inkDark      (0xff1d1d1f);   // цвет надписей и делений
     const juce::Colour knobBlack    (0xff17171a);
 }
 
@@ -16,7 +16,7 @@ void TB303LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wi
                                          float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
                                          juce::Slider&)
 {
-    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (6.0f);
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (10.0f);   // ручка около 42 пикселей
     const float diameter = juce::jmin (bounds.getWidth(), bounds.getHeight());
     const auto centre = bounds.getCentre();
     const float radius = diameter * 0.5f;
@@ -114,7 +114,7 @@ TB303AudioProcessorEditor::TB303AudioProcessorEditor (TB303AudioProcessor& p)
     waveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
         processor.apvts, "wave", waveBox);
 
-    setSize (860, 470);
+    setSize (560, 348);
 }
 
 TB303AudioProcessorEditor::~TB303AudioProcessorEditor()
@@ -133,7 +133,7 @@ void TB303AudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramId,
 
     k.label.setText (text, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
-    k.label.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    k.label.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     k.label.setColour (juce::Label::textColourId, inkDark);
     addAndMakeVisible (k.label);
 
@@ -175,7 +175,7 @@ void TB303AudioProcessorEditor::paint (juce::Graphics& g)
 
 void TB303AudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced (14);
+    auto area = getLocalBounds().reduced (10);
     area.removeFromTop (46);
 
     waveBox.setBounds (getWidth() - 120, 14, 100, 26);
