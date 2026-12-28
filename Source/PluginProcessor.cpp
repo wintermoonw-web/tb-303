@@ -94,7 +94,8 @@ void TB303AudioProcessor::prepareToPlay (double sampleRate, int)
     phase = 0.0;
     for (auto& s : stage) s = 0.0f;
     fbLow = 0.0f;
-    ampEnv = filtEnv = accentEnv = 0.0f;
+    ampEnv = filtEnv = vegEnv = accentCap = 0.0f;
+    envAccented = false;
     hpLp1 = hpLp2 = distToneState = holdValue = 0.0f;
     holdPhase = 1.0;
     smoothOverdrive = apvts.getRawParameterValue ("overdrive")->load();
@@ -129,10 +130,8 @@ void TB303AudioProcessor::noteOn (int note, int velocity)
     {
         currentFreq = targetFreq;
         filtEnv = 1.0f;
-    }
-    else if (accentOn)
-    {
-        filtEnv = 1.0f;
+        vegEnv = 1.0f;
+        envAccented = accentOn;   // слайд-нота огибающую не перезапускает
     }
     gateOn = true;
 }
@@ -262,7 +261,12 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float ampAttackCoef = 1.0f - std::exp (-1.0f / (0.0015f * fs));
     const float paramSmoothCoef = 1.0f - std::exp (-1.0f / (0.002f * fs));
     const float slideCoef = std::exp (-1.0f / (slideTime * fs));
-    const float accentDecayCoef = std::exp (-1.0f / (0.2f * fs));
+    const float accentedDecayCoef = std::exp (-1.0f / (0.2f * fs));   // на акценте Decay всегда минимальный
+    const float vegCoef = std::exp (-1.0f / (1.2f * fs));
+    const float capUp = 1.0f - std::exp (-1.0f / (0.03f * fs));
+    const float capDown = 1.0f - std::exp (-1.0f / (0.15f * fs));
+    // Env Mod: размах в октавах; даже на нуле огибающая немного открывает фильтр
+    const float envOctaves = 0.6f + 3.4f * envmod;
     const float smoothCoef = std::exp (-1.0f / (0.005f * fs));
 
     const int delaySize = (int) delayBufL.size();
@@ -290,9 +294,9 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         currentFreq = targetFreq + (currentFreq - targetFreq) * (double) slideCoef;
 
-        filtEnv *= filtDecayCoef;
-        if (accentOn) accentEnv = 1.0f; else accentEnv *= accentDecayCoef;
-        ampEnv += ((gateOn ? 1.0f : 0.0f) - ampEnv) * (gateOn ? ampAttackCoef : ampCoef);
+        filtEnv *= envAccented ? accentedDecayCoef : filtDecayCoef;
+        vegEnv *= vegCoef;
+        ampEnv += ((gateOn ? vegEnv : 0.0f) - ampEnv) * (gateOn ? ampAttackCoef : ampCoef);
 
         const double inc = currentFreq / sr;
         phase += inc;
@@ -318,8 +322,16 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
         }
 
-        const float accentBoost = accentOn ? accentAmt : accentEnv * accentAmt;
-        const float fcTarget = cutoff + filtEnv * (envmod * 3500.0f + accentBoost * 2500.0f);
+        const float accentBoost = accentOn ? accentAmt : 0.0f;
+
+        // Конденсатор акцента не успевает разрядиться между частыми акцентами, и подъём накапливается
+        const float capTarget = envAccented ? filtEnv * accentAmt : 0.0f;
+        accentCap += (capTarget - accentCap) * (capTarget > accentCap ? capUp : capDown);
+
+        // Частота меняется по экспоненте. Вычитание 0.3 повторяет оригинал: чем больше Env Mod,
+        // тем ниже фильтр опускается после затухания и тем выше взлетает в начале ноты
+        const float octaves = envOctaves * (filtEnv - 0.3f) + accentCap * (1.2f + 1.3f * reso);
+        const float fcTarget = cutoff * std::pow (2.0f, octaves);
         const float rzTarget = juce::jlimit (0.0f, 1.0f, reso + accentBoost * 0.2f);
         // Сглаживание: резкий скачок частоты или резонанса при ударе ноты заставляет фильтр звенеть щелчком
         smoothFc += (fcTarget - smoothFc) * paramSmoothCoef;

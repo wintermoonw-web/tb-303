@@ -41,8 +41,12 @@ private:
     double targetFreq = 110.0;
     bool gateOn = false;
     bool accentOn = false;
-    float ampEnv = 0.0f, filtEnv = 0.0f, accentEnv = 0.0f;
+    float ampEnv = 0.0f, filtEnv = 0.0f;
     std::vector<int> heldNotes;
+
+    // Как в TB-303: затухающая огибающая громкости, конденсатор акцента и память об акценте ноты
+    float vegEnv = 0.0f, accentCap = 0.0f;
+    bool envAccented = false;
 
     float stage[4] { 0, 0, 0, 0 };
     float fbLow = 0.0f;   // состояние ФВЧ в обратной связи фильтра
