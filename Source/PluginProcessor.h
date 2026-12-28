@@ -45,6 +45,7 @@ private:
     std::vector<int> heldNotes;
 
     float stage[4] { 0, 0, 0, 0 };
+    float fbLow = 0.0f;   // состояние ФВЧ в обратной связи фильтра
 
     // Драйв: HiPass перед дисторшном, фильтр тона, понижение частоты дискретизации
     float hpLp1 = 0.0f, hpLp2 = 0.0f;

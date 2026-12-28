@@ -91,6 +91,7 @@ void TB303AudioProcessor::prepareToPlay (double sampleRate, int)
     sr = sampleRate;
     phase = 0.0;
     for (auto& s : stage) s = 0.0f;
+    fbLow = 0.0f;
     ampEnv = filtEnv = accentEnv = 0.0f;
     hpLp1 = hpLp2 = distToneState = holdValue = 0.0f;
     holdPhase = 1.0;
@@ -142,17 +143,44 @@ void TB303AudioProcessor::noteOff (int note)
         targetFreq = midiToHz (heldNotes.back());
 }
 
+// Диодная лесенка в духе TB-303: каскады влияют друг на друга, первый конденсатор вдвое меньше,
+// в обратной связи стоит ФВЧ (около 150 Hz). Считается с 8-кратной передискретизацией.
 float TB303AudioProcessor::processFilter (float in, float cutoffHz, float resonance)
 {
-    cutoffHz = juce::jlimit (20.0f, (float) (sr * 0.45), cutoffHz);
-    const float g = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * cutoffHz / (float) sr);
+    constexpr int oversample = 8;
+    const float fsOs = (float) sr * oversample;
+    cutoffHz = juce::jlimit (20.0f, 12000.0f, cutoffHz);
 
-    const float x = std::tanh (in - resonance * 4.0f * stage[3]);
-    stage[0] += g * (x - stage[0]);
-    stage[1] += g * (stage[0] - stage[1]);
-    stage[2] += g * (stage[1] - stage[2]);
-    stage[3] += g * (stage[2] - stage[3]);
-    return stage[3];
+    // 0.67 ставит резонансный пик примерно на частоту, которую показывает ручка Cutoff
+    const float w = juce::MathConstants<float>::twoPi * cutoffHz * 0.67f / fsOs;
+    const float hpA = juce::MathConstants<float>::twoPi * 150.0f / fsOs;
+    const float k = resonance * 22.0f;     // максимум чуть ниже самовозбуждения, как у оригинала
+
+    auto slope = [w, k, in, this] (const float* s, float* d)
+    {
+        const float u  = in - k * (s[3] - fbLow);
+        const float d0 = std::tanh (u - s[0]);
+        const float d1 = std::tanh (s[0] - s[1]);
+        const float d2 = std::tanh (s[1] - s[2]);
+        const float d3 = std::tanh (s[2] - s[3]);
+        d[0] = 2.0f * w * (d0 - d1);
+        d[1] = w * (d1 - d2);
+        d[2] = w * (d2 - d3);
+        d[3] = w * d3;
+    };
+
+    for (int n = 0; n < oversample; ++n)
+    {
+        float a[4], b[4], mid[4];
+        slope (stage, a);
+        for (int i = 0; i < 4; ++i) mid[i] = stage[i] + a[i];
+        slope (mid, b);
+        for (int i = 0; i < 4; ++i) stage[i] += 0.5f * (a[i] + b[i]);
+        fbLow += hpA * (stage[3] - fbLow);
+    }
+
+    // Возвращаем громкость, которую съедает большой резонанс
+    return stage[3] * (1.0f + k * 0.2f);
 }
 
 // Цепь: овердрайв -> HiPass -> дисторшн -> тон -> Sample Rate
