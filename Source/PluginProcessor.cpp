@@ -99,6 +99,8 @@ void TB303AudioProcessor::prepareToPlay (double sampleRate, int)
     holdPhase = 1.0;
     smoothOverdrive = apvts.getRawParameterValue ("overdrive")->load();
     smoothDistortion = apvts.getRawParameterValue ("distortion")->load();
+    smoothFc = apvts.getRawParameterValue ("cutoff")->load();
+    smoothRz = apvts.getRawParameterValue ("reso")->load();
     heldNotes.clear();
     gateOn = accentOn = false;
 
@@ -127,7 +129,6 @@ void TB303AudioProcessor::noteOn (int note, int velocity)
     {
         currentFreq = targetFreq;
         filtEnv = 1.0f;
-        ampEnv = 1.0f;
     }
     else if (accentOn)
     {
@@ -258,6 +259,8 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float fs = (float) sr;
     const float filtDecayCoef = std::exp (-1.0f / (decay * fs));
     const float ampCoef = 1.0f - std::exp (-1.0f / (0.01f * fs));
+    const float ampAttackCoef = 1.0f - std::exp (-1.0f / (0.0015f * fs));
+    const float paramSmoothCoef = 1.0f - std::exp (-1.0f / (0.002f * fs));
     const float slideCoef = std::exp (-1.0f / (slideTime * fs));
     const float accentDecayCoef = std::exp (-1.0f / (0.2f * fs));
     const float smoothCoef = std::exp (-1.0f / (0.005f * fs));
@@ -289,7 +292,7 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         filtEnv *= filtDecayCoef;
         if (accentOn) accentEnv = 1.0f; else accentEnv *= accentDecayCoef;
-        ampEnv += ((gateOn ? 1.0f : 0.0f) - ampEnv) * ampCoef;
+        ampEnv += ((gateOn ? 1.0f : 0.0f) - ampEnv) * (gateOn ? ampAttackCoef : ampCoef);
 
         const double inc = currentFreq / sr;
         phase += inc;
@@ -316,8 +319,12 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
 
         const float accentBoost = accentOn ? accentAmt : accentEnv * accentAmt;
-        const float fc = cutoff + filtEnv * (envmod * 3500.0f + accentBoost * 2500.0f);
-        float y = processFilter (osc * 0.6f, fc, juce::jlimit (0.0f, 1.0f, reso + accentBoost * 0.2f));
+        const float fcTarget = cutoff + filtEnv * (envmod * 3500.0f + accentBoost * 2500.0f);
+        const float rzTarget = juce::jlimit (0.0f, 1.0f, reso + accentBoost * 0.2f);
+        // Сглаживание: резкий скачок частоты или резонанса при ударе ноты заставляет фильтр звенеть щелчком
+        smoothFc += (fcTarget - smoothFc) * paramSmoothCoef;
+        smoothRz += (rzTarget - smoothRz) * paramSmoothCoef;
+        float y = processFilter (osc * 0.6f, smoothFc, smoothRz);
 
         smoothOverdrive = overdrive + (smoothOverdrive - overdrive) * smoothCoef;
         smoothDistortion = distortion + (smoothDistortion - distortion) * smoothCoef;
