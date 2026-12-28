@@ -8,6 +8,14 @@ public:
     void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
 };
 
+// Механический ползунок формы волны: слева пила, справа квадрат
+class WaveSwitch : public juce::Button
+{
+public:
+    WaveSwitch() : juce::Button ("Waveform") {}
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+};
+
 // Вся панель рисуется в размере эскиза 1100 x 680, редактор только масштабирует её
 class AcidPanel : public juce::Component
 {
@@ -27,7 +35,7 @@ private:
 
     AcidLookAndFeel lookAndFeel;
     juce::OwnedArray<Knob> knobs;
-    juce::TextButton waveButton;
+    WaveSwitch waveButton;
     std::unique_ptr<juce::ParameterAttachment> waveAttachment;
     juce::Typeface::Ptr titleFace;
     juce::Image wood;
