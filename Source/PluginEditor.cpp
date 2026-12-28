@@ -17,6 +17,36 @@ namespace
         return { 559.0f + (x - 466.0f) * s, 329.5f + (y - 249.5f) * 0.94f * s };
     }
 
+    // Переносит плоский контур на наклонный корпус. Буквы сжаты по высоте и сильнее сходятся вдаль,
+    // чтобы перспектива читалась и на мелком тексте
+    juce::Path layFlat (const juce::Path& source, float lean)
+    {
+        auto map = [lean] (float x, float y)
+        {
+            // Положение по ширине берётся на средней линии, а наклон одинаковый для любой буквы
+            auto p = tilt (x, 46.0f + (y - 46.0f) * 0.78f);
+            p.x = tilt (x, 46.0f).x + (y - 46.0f) * lean;
+            return p;
+        };
+
+        // Прямые дробим, чтобы изгиб проекции был плавным
+        juce::Path result;
+        juce::PathFlatteningIterator it (source, {}, 0.1f);
+        juce::Point<float> last (-1.0e6f, -1.0e6f);
+        while (it.next())
+        {
+            // Новый контур начинается там, где отрезок не продолжает предыдущий
+            if (juce::Point<float> (it.x1, it.y1).getDistanceFrom (last) > 0.001f)
+                result.startNewSubPath (map (it.x1, it.y1));
+            last = { it.x2, it.y2 };
+            result.lineTo (map (it.x2, it.y2));
+            if (it.closesSubPath)
+                result.closeSubPath();
+        }
+        result.setUsingNonZeroWinding (source.isUsingNonZeroWinding());
+        return result;
+    }
+
     juce::Path quad (float x1, float y1, float x2, float y2)
     {
         juce::Path p;
@@ -132,12 +162,12 @@ AcidPanel::AcidPanel (TB303AudioProcessor& p)
     const char* dIds[]   = { "overdrive", "srate", "distortion", "disttone", "hipass", "drivemix" };
     const char* dNames[] = { "OVERDRIVE", "SAMPLE RATE", "DISTORTION", "DIST TONE", "HIPASS", "MIX" };
     for (int i = 0; i < 6; ++i)
-        addKnob (p, dIds[i], dNames[i], 91.0f + 93.0f * (float) i, 322.0f, 58.0f);
+        addKnob (p, dIds[i], dNames[i], 91.0f + 93.0f * (float) i, 327.0f, 58.0f);
 
     const char* tIds[]   = { "delaydiv", "delayfb", "delaytone", "delaymix" };
     const char* tNames[] = { "TIME", "FEEDBACK", "TONE", "MIX" };
     for (int i = 0; i < 4; ++i)
-        addKnob (p, tIds[i], tNames[i], 115.0f + 140.0f * (float) i, 447.0f, 58.0f);
+        addKnob (p, tIds[i], tNames[i], 115.0f + 140.0f * (float) i, 451.0f, 58.0f);
 
     addKnob (p, "volume", "VOLUME", 770.0f, 371.0f, 110.0f);
 
@@ -218,17 +248,30 @@ void AcidPanel::paint (juce::Graphics& g)
     text ("DELAY", 36.0f, 377.0f, 14.0f, juce::Justification::centredLeft);
     text ("WAVEFORM", 821.0f, 32.0f, 13.0f, juce::Justification::centred);
 
+    // Название стоит строго над верхней меткой: по ширине берём центр самой ручки, а не проекцию строки
+    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
     for (auto* k : knobs)
-        text (k->name, k->x, k->y - k->d * 0.73f - 9.0f, 12.5f, juce::Justification::centred);
-
-    // Названия шрифтом Audiowide
-    g.setFont (juce::Font (juce::FontOptions (titleFace).withHeight (43.0f)));
-    for (auto item : { std::make_pair (juce::String ("To Be - 303"), 36.0f),
-                       std::make_pair (juce::String ("Acid Line"), 497.0f) })
     {
-        const auto c = tilt (item.second, 46.0f);
-        g.drawText (item.first, juce::Rectangle<float> (c.x, c.y - 25.0f, 340.0f, 50.0f),
-                    juce::Justification::centredLeft, false);
+        const float cx = (float) k->slider.getBounds().getX() + (float) k->slider.getWidth() * 0.5f;
+        const float cy = tilt (k->x, k->y - k->d * 0.73f - 15.0f).y;
+        g.drawText (k->name, juce::Rectangle<float> (cx - 80.0f, cy - 10.0f, 160.0f, 20.0f),
+                    juce::Justification::centred, false);
+    }
+
+    // Названия лежат на корпусе: буквы превращаются в контуры и проецируются вместе с панелью
+    const juce::Font titleFont (juce::FontOptions (titleFace).withHeight (50.0f));
+    // Слова Acid и Line выводятся отдельно: у каждого свой наклон (плюс: верх уходит влево)
+    const float lineX = 497.0f + juce::GlyphArrangement::getStringWidth (titleFont, "Acid ");
+    struct Title { const char* text; float x, lean; };
+    for (const auto& item : { Title { "To Be - 303", 36.0f, -0.09f },
+                              Title { "Acid", 497.0f, 0.03f },
+                              Title { "Line", lineX, 0.06f } })
+    {
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText (titleFont, item.text, item.x, 64.0f);   // базовая линия на плоской панели
+        juce::Path flat;
+        glyphs.createPath (flat);
+        g.fillPath (layFlat (flat, item.lean));
     }
 
     // Значки пилы и квадрата над переключателем
