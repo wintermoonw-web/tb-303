@@ -1,184 +1,259 @@
 #include "PluginEditor.h"
+#include <BinaryData.h>
 
 namespace
 {
-    const juce::Colour panelTop    (0xffa9acb0);
-    const juce::Colour panelBottom (0xff7f8287);
-    const juce::Colour ink         (0xff111214);
+    const juce::Colour ink (0xff111214);
+
+    // Наклон корпуса: плоские координаты панели (932 x 499) -> экран
+    float depth (float y)
+    {
+        return 1600.0f / (1600.0f - (y - 249.5f) * 0.342f);
+    }
+
+    juce::Point<float> tilt (float x, float y)
+    {
+        const float s = depth (y);
+        return { 559.0f + (x - 466.0f) * s, 329.5f + (y - 249.5f) * 0.94f * s };
+    }
+
+    juce::Path quad (float x1, float y1, float x2, float y2)
+    {
+        juce::Path p;
+        p.startNewSubPath (tilt (x1, y1));
+        p.lineTo (tilt (x2, y1));
+        p.lineTo (tilt (x2, y2));
+        p.lineTo (tilt (x1, y2));
+        p.closeSubPath();
+        return p;
+    }
+
+    juce::Rectangle<float> circle (float cx, float cy, float r)
+    {
+        return { cx - r, cy - r, r * 2.0f, r * 2.0f };
+    }
 }
 
-// Объёмная металлическая ручка: тень, рифлёный обод, выпуклая крышка, блик
-void TB303LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                                         float sliderPos, float startAngle, float endAngle,
-                                         juce::Slider&)
+void AcidLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                                        float pos, float start, float end, juce::Slider&)
 {
-    const auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat().reduced (10.0f);
-    const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
-    const float cx = bounds.getCentreX(), cy = bounds.getCentreY();
-    const float angle = startAngle + sliderPos * (endAngle - startAngle);
+    const float d = (float) juce::jmin (width, height) / 1.5f;
+    const float r = d * 0.5f, u = d / 58.0f;
+    const float cx = (float) x + (float) width * 0.5f, cy = (float) y + (float) height * 0.5f;
+    const float angle = start + pos * (end - start);
 
-    auto circle = [cx, cy] (float radius)
-    {
-        return juce::Rectangle<float> (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
-    };
-
+    // Шкала: тонкие риски и толстая метка сверху
     g.setColour (ink);
     for (int i = 0; i <= 10; ++i)
     {
-        const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
+        const float a = start + (float) i / 10.0f * (end - start);
         const float sx = std::sin (a), sy = -std::cos (a);
-        g.drawLine (cx + sx * (r + 3.0f), cy + sy * (r + 3.0f),
-                    cx + sx * (r + 7.0f), cy + sy * (r + 7.0f), 1.0f);
+        const float inner = d * 0.57f, outer = d * (i == 5 ? 0.73f : 0.71f);
+        g.drawLine (cx + sx * inner, cy + sy * inner, cx + sx * outer, cy + sy * outer,
+                    i == 5 ? 5.0f * u : 1.4f);
     }
 
-    // Мягкая тень вниз и вправо
-    for (int i = 4; i >= 1; --i)
+    // Гнездо в корпусе
+    g.setColour (juce::Colour (0xffe9ebed));
+    g.fillEllipse (circle (cx, cy, r + 2.0f));
+    g.setColour (juce::Colour (0xff17181b));
+    g.fillEllipse (circle (cx, cy, r));
+
+    // Сильная тень от ручки вниз и вправо
+    for (int i = 7; i >= 1; --i)
     {
-        g.setColour (juce::Colours::black.withAlpha (0.11f));
-        g.fillEllipse (circle (r + (float) i * 0.6f).translated (2.0f, 4.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.13f));
+        g.fillEllipse (circle (cx + 8.0f * u, cy + 13.0f * u, r * 0.70f + (float) i * 1.2f * u));
     }
 
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2f4f6), cx - r, cy - r,
-                                             juce::Colour (0xff3f4348), cx + r, cy + r, false));
-    g.fillEllipse (circle (r));
-
-    // Рифление обода вращается вместе с ручкой
-    for (int i = 0; i < 36; ++i)
+    // Рифлёный цилиндр: слои снизу вверх
+    const float body = r * 0.78f;
+    for (float lift = 0.0f; lift <= 10.0f; lift += 1.0f)
     {
-        const float a = angle + (float) i * juce::MathConstants<float>::twoPi / 36.0f;
-        const float sx = std::sin (a), sy = -std::cos (a);
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.drawLine (cx + sx * r * 0.82f, cy + sy * r * 0.82f, cx + sx * r * 0.98f, cy + sy * r * 0.98f, 1.0f);
+        const float ly = cy - lift * u;
+        g.setColour (juce::Colour (0xff62676d).brighter (lift * 0.05f));
+        g.fillEllipse (circle (cx, ly, body));
+    }
+    for (int i = 0; i < 30; ++i)
+    {
+        const float a = angle + (float) i * juce::MathConstants<float>::twoPi / 30.0f;
+        const float px = cx + std::sin (a) * body * 0.96f, py = cy - std::cos (a) * body * 0.96f;
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.drawLine (px, py - 10.0f * u, px, py - 1.0f * u, 1.2f * u);
     }
 
-    const float cap = r * 0.76f;
-    juce::ColourGradient metal (juce::Colour (0xff80858c), cx - cap, cy - cap,
-                                juce::Colour (0xffe9ecef), cx + cap, cy + cap, false);
-    metal.addColour (0.35, juce::Colour (0xfffafbfc));
-    metal.addColour (0.65, juce::Colour (0xffa4a9b0));
+    // Светлая верхушка
+    const float cap = r * 0.72f, top = cy - 12.0f * u;
+    juce::ColourGradient metal (juce::Colours::white, cx - cap, top - cap,
+                                juce::Colour (0xff8a8f96), cx + cap, top + cap, false);
+    metal.addColour (0.45, juce::Colour (0xffc3c7cc));
     g.setGradientFill (metal);
-    g.fillEllipse (circle (cap));
-
-    // Круговая шлифовка металла и блик
-    g.setColour (juce::Colours::black.withAlpha (0.07f));
-    for (float ring = cap * 0.25f; ring < cap; ring += 2.0f)
-        g.drawEllipse (circle (ring), 0.6f);
-    g.setColour (juce::Colours::white.withAlpha (0.45f));
-    g.fillEllipse (cx - cap * 0.6f, cy - cap * 0.72f, cap * 0.7f, cap * 0.35f);
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.drawEllipse (circle (cap), 0.8f);
+    g.fillEllipse (circle (cx, top, cap));
+    g.setColour (juce::Colour (0xff6b7077));
+    g.drawEllipse (circle (cx, top, cap), 1.0f);
 
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.5f, -cap + 1.0f, 3.0f, cap * 0.6f, 1.5f);
-    g.setColour (ink);
-    g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (cx, cy));
+    pointer.addRoundedRectangle (-2.0f * u, -cap + 1.0f, 4.0f * u, cap * 0.9f, 2.0f * u);
+    g.setColour (juce::Colour (0xff3a3d42));
+    g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (cx, top));
 }
 
-TB303AudioProcessorEditor::TB303AudioProcessorEditor (TB303AudioProcessor& p)
-    : AudioProcessorEditor (&p), owner (p)
+void AcidPanel::addKnob (TB303AudioProcessor& p, const char* id, const char* name, float x, float y, float d)
+{
+    auto* k = knobs.add (new Knob());
+    k->name = name;
+    k->x = x; k->y = y; k->d = d;
+
+    auto& s = k->slider;
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+    s.setMouseDragSensitivity (220);
+    s.setPopupDisplayEnabled (true, true, this);   // значение при наведении и вращении
+    addAndMakeVisible (s);
+    k->attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, id, s);
+
+    const auto c = tilt (x, y);
+    const int size = juce::roundToInt (d * depth (y) * 1.5f);
+    s.setBounds (juce::Rectangle<int> (size, size).withCentre (c.roundToInt()));
+}
+
+AcidPanel::AcidPanel (TB303AudioProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
+    titleFace = juce::Typeface::createSystemTypefaceFor (BinaryData::AudiowideRegular_ttf,
+                                                         BinaryData::AudiowideRegular_ttfSize);
 
-    setupKnob (cutoff, "cutoff", "CUT OFF FREQ");
-    setupKnob (reso, "reso", "RESONANCE");
-    setupKnob (envmod, "envmod", "ENV MOD");
-    setupKnob (decay, "decay", "DECAY");
-    setupKnob (accent, "accent", "ACCENT");
-    setupKnob (slide, "slide", "SLIDE");
-    setupKnob (overdrive, "overdrive", "OVERDRIVE");
-    setupKnob (hipass, "hipass", "HIPASS");
-    setupKnob (distortion, "distortion", "DISTORTION");
-    setupKnob (disttone, "disttone", "DIST TONE");
-    setupKnob (srate, "srate", "SAMPLE RATE");
-    setupKnob (delaydiv, "delaydiv", "TIME");
-    setupKnob (delayfb, "delayfb", "FEEDBACK");
-    setupKnob (delaytone, "delaytone", "TONE");
-    setupKnob (delaymix, "delaymix", "MIX");
-    setupKnob (volume, "volume", "VOLUME");
+    const char* ids[]   = { "cutoff", "reso", "envmod", "decay", "accent", "slide" };
+    const char* names[] = { "CUT OFF FREQ", "RESONANCE", "ENV MOD", "DECAY", "ACCENT", "SLIDE" };
+    for (int i = 0; i < 6; ++i)
+        addKnob (p, ids[i], names[i], 85.0f + 150.0f * (float) i, 166.0f, 70.0f);
 
-    waveBox.addItem ("SAW", 1);
-    waveBox.addItem ("SQUARE", 2);
-    addAndMakeVisible (waveBox);
-    waveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
-        owner.apvts, "wave", waveBox);
+    const char* dIds[]   = { "overdrive", "srate", "distortion", "disttone", "hipass", "drivemix" };
+    const char* dNames[] = { "OVERDRIVE", "SAMPLE RATE", "DISTORTION", "DIST TONE", "HIPASS", "MIX" };
+    for (int i = 0; i < 6; ++i)
+        addKnob (p, dIds[i], dNames[i], 91.0f + 93.0f * (float) i, 322.0f, 58.0f);
 
-    setSize (600, 404);
+    const char* tIds[]   = { "delaydiv", "delayfb", "delaytone", "delaymix" };
+    const char* tNames[] = { "TIME", "FEEDBACK", "TONE", "MIX" };
+    for (int i = 0; i < 4; ++i)
+        addKnob (p, tIds[i], tNames[i], 115.0f + 140.0f * (float) i, 447.0f, 58.0f);
+
+    addKnob (p, "volume", "VOLUME", 770.0f, 371.0f, 110.0f);
+
+    addAndMakeVisible (waveButton);
+    waveButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff17181b));
+    waveButton.setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff6b7077));
+    const auto c = tilt (821.0f, 62.0f);
+    waveButton.setBounds (juce::Rectangle<int> (130, 30).withCentre (c.roundToInt()));
+    waveAttachment = std::make_unique<juce::ParameterAttachment> (
+        *p.apvts.getParameter ("wave"),
+        [this] (float v) { waveButton.setButtonText (v > 0.5f ? "SQUARE" : "SAW");
+                           waveButton.setToggleState (v > 0.5f, juce::dontSendNotification); });
+    waveAttachment->sendInitialUpdate();
+    waveButton.onClick = [this]
+    { waveAttachment->setValueAsCompleteGesture (waveButton.getToggleState() ? 0.0f : 1.0f); };
+
+    setSize (1100, 680);
+    drawWood();
 }
 
-TB303AudioProcessorEditor::~TB303AudioProcessorEditor()
+AcidPanel::~AcidPanel()
 {
     setLookAndFeel (nullptr);
 }
 
-void TB303AudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramId, const juce::String& text)
+void AcidPanel::drawWood()
 {
-    k.slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 14);
-    k.slider.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
-    k.slider.setMouseDragSensitivity (220);
-    k.slider.setColour (juce::Slider::textBoxTextColourId, ink);
-    k.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    addAndMakeVisible (k.slider);
+    wood = juce::Image (juce::Image::RGB, 1100, 680, true);
+    juce::Graphics g (wood);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a2a12), 0.0f, 0.0f,
+                                             juce::Colour (0xff3b200e), 1100.0f, 300.0f, false));
+    g.fillAll();
+    g.setColour (juce::Colour (0x668a5525));
+    g.fillRect (250, 0, 500, 680);
 
-    k.label.setText (text, juce::dontSendNotification);
-    k.label.setJustificationType (juce::Justification::centred);
-    k.label.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    k.label.setColour (juce::Label::textColourId, ink);
-    addAndMakeVisible (k.label);
-
-    k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
-        owner.apvts, paramId, k.slider);
-    k.slider.lookAndFeelChanged();
+    juce::Random random (303);   // одинаковый рисунок дерева при каждом открытии
+    for (int i = 0; i < 1400; ++i)
+    {
+        const float x = random.nextFloat() * 1200.0f - 100.0f, y = random.nextFloat() * 700.0f;
+        const float len = 40.0f + random.nextFloat() * 260.0f;
+        g.setColour (random.nextFloat() < 0.6f ? juce::Colour (0xff1e0c00).withAlpha (0.28f)
+                                               : juce::Colour (0xffffbe6e).withAlpha (0.13f));
+        g.drawLine (x, y, x + len, y - len * 0.03f, 0.6f + random.nextFloat() * 3.0f);
+    }
 }
 
-void TB303AudioProcessorEditor::paint (juce::Graphics& g)
+void AcidPanel::paint (juce::Graphics& g)
 {
-    g.setGradientFill (juce::ColourGradient (panelTop, 0.0f, 0.0f, panelBottom, 0.0f, (float) getHeight(), false));
-    g.fillAll();
+    g.drawImageAt (wood, 0, 0);
+
+    const auto box = quad (0.0f, 0.0f, 932.0f, 499.0f);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.85f), 55, { 18, 55 }).drawForPath (g, box);
+
+    g.setColour (juce::Colour (0xff54575c));      // боковая грань корпуса
+    for (int i = 22; i > 0; --i)
+        g.fillPath (box, juce::AffineTransform::translation (0.0f, (float) i));
+
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9dbde), 250.0f, 100.0f,
+                                             juce::Colour (0xff8d9095), 850.0f, 600.0f, false));
+    g.fillPath (box);
+    g.setColour (juce::Colour (0xfff4f5f6));
+    g.drawLine ({ tilt (6.0f, 1.0f), tilt (926.0f, 1.0f) }, 2.0f);
 
     g.setColour (ink);
-    g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-    g.drawText ("Acidline To Be 303", 18, 10, 320, 30, juce::Justification::left);
-    g.fillRect (0, 48, getWidth(), 3);
+    g.fillPath (quad (36.0f, 82.0f, 896.0f, 86.0f));
+    g.fillPath (quad (36.0f, 243.0f, 596.0f, 244.5f));
+    g.fillPath (quad (36.0f, 366.0f, 596.0f, 367.5f));
 
-    auto section = [&g] (juce::Rectangle<int> r, const juce::String& title)
+    auto text = [&g] (const juce::String& t, float x, float y, float size, juce::Justification just)
     {
-        g.setColour (ink.withAlpha (0.45f));
-        g.drawRoundedRectangle (r.toFloat().reduced (2.0f), 6.0f, 1.0f);
-        g.setColour (ink);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (title, r.getX() + 10, r.getY() + 4, 200, 14, juce::Justification::left);
+        const auto c = tilt (x, y);
+        g.setFont (juce::FontOptions (size, juce::Font::bold));
+        const float left = just == juce::Justification::centred ? c.x - 80.0f : c.x;
+        g.drawText (t, juce::Rectangle<float> (left, c.y - 10.0f, 160.0f, 20.0f), just, false);
     };
 
-    section (synthPanel, {});
-    section (drivePanel, "DRIVE");
-    section (delayPanel, "DELAY / OUT");
+    text ("DRIVE", 36.0f, 253.0f, 14.0f, juce::Justification::centredLeft);
+    text ("DELAY", 36.0f, 377.0f, 14.0f, juce::Justification::centredLeft);
+    text ("WAVEFORM", 821.0f, 32.0f, 13.0f, juce::Justification::centred);
+
+    for (auto* k : knobs)
+        text (k->name, k->x, k->y - k->d * 0.73f - 9.0f, 12.5f, juce::Justification::centred);
+
+    // Названия шрифтом Audiowide
+    g.setFont (juce::Font (juce::FontOptions (titleFace).withHeight (43.0f)));
+    for (auto item : { std::make_pair (juce::String ("To Be - 303"), 36.0f),
+                       std::make_pair (juce::String ("Acid Line"), 497.0f) })
+    {
+        const auto c = tilt (item.second, 46.0f);
+        g.drawText (item.first, juce::Rectangle<float> (c.x, c.y - 25.0f, 340.0f, 50.0f),
+                    juce::Justification::centredLeft, false);
+    }
+
+    // Значки пилы и квадрата над переключателем
+    const auto o = tilt (771.0f, 9.0f);
+    juce::Path waves, triangle;
+    waves.startNewSubPath (2, 2);  waves.lineTo (16, 12); waves.lineTo (16, 2); waves.lineTo (30, 12);
+    waves.startNewSubPath (70, 12); waves.lineTo (70, 2); waves.lineTo (77, 2); waves.lineTo (77, 12);
+    waves.lineTo (84, 12); waves.lineTo (84, 2); waves.lineTo (91, 2); waves.lineTo (91, 12); waves.lineTo (98, 12);
+    triangle.addTriangle (44, 12, 50, 3, 56, 12);
+    const auto move = juce::AffineTransform::translation (o.x, o.y);
+    g.strokePath (waves, juce::PathStrokeType (1.6f), move);
+    g.fillPath (triangle, move);
+}
+
+TB303AudioProcessorEditor::TB303AudioProcessorEditor (TB303AudioProcessor& p)
+    : AudioProcessorEditor (&p), panel (p)
+{
+    addAndMakeVisible (panel);
+    setResizable (true, true);
+    setResizeLimits (660, 408, 1430, 884);
+    getConstrainer()->setFixedAspectRatio (1100.0 / 680.0);
+    setSize (880, 544);      // 80 % от эскиза, уголок окна можно тянуть
 }
 
 void TB303AudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced (8);
-    area.removeFromTop (48);
-    waveBox.setBounds (getWidth() - 118, 12, 100, 26);
-
-    const int rowH = area.getHeight() / 3;
-    synthPanel = area.removeFromTop (rowH);
-    drivePanel = area.removeFromTop (rowH);
-    delayPanel = area;
-
-    auto layoutRow = [] (juce::Rectangle<int> row, std::initializer_list<Knob*> knobs)
-    {
-        row.removeFromTop (16);
-        const int w = row.getWidth() / (int) knobs.size();
-        for (auto* k : knobs)
-        {
-            auto col = row.removeFromLeft (w);
-            k->label.setBounds (col.removeFromTop (14));
-            k->slider.setBounds (col.reduced (0, 1));
-        }
-    };
-
-    layoutRow (synthPanel, { &cutoff, &reso, &envmod, &decay, &accent, &slide });
-    layoutRow (drivePanel, { &overdrive, &hipass, &distortion, &disttone, &srate });
-    layoutRow (delayPanel, { &delaydiv, &delayfb, &delaytone, &delaymix, &volume });
+    panel.setTransform (juce::AffineTransform::scale ((float) getWidth() / 1100.0f));
 }

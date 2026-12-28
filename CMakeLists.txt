@@ -25,6 +25,9 @@ juce_add_plugin(TB303Synth
     COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
+juce_add_binary_data(AcidAssets SOURCES Resources/Audiowide-Regular.ttf)
+set_target_properties(AcidAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
 juce_generate_juce_header(TB303Synth)
 
 target_sources(TB303Synth PRIVATE
@@ -40,6 +43,7 @@ target_compile_definitions(TB303Synth PUBLIC
 
 target_link_libraries(TB303Synth
     PRIVATE
+        AcidAssets
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

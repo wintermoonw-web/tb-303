@@ -58,6 +58,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TB303AudioProcessor::createL
     l.add (percentParam ("delaytone",  "Delay Tone", KnobRange (500.0f, 12000.0f, 0.0f, 0.4f), 4000.0f));
     l.add (percentParam ("delaymix",   "Delay Mix",  KnobRange (0.0f, 1.0f), 0.0f));
 
+    l.add (percentParam ("drivemix",   "Drive Mix",  KnobRange (0.0f, 1.0f), 1.0f));
+
     auto volAttr = Attr()
         .withStringFromValueFunction ([] (float v, int)
             { return v <= 0.0001f ? juce::String ("-inf dB")
@@ -249,6 +251,7 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float overdrive = value ("overdrive"), distortion = value ("distortion");
     const float hiPass = value ("hipass"), distTone = value ("disttone"), crushRate = value ("srate");
     const float delayFb = value ("delayfb"), delayTone = value ("delaytone"), delayMix = value ("delaymix");
+    const float driveMix = value ("drivemix");
     const float volume = value ("volume");
     const int division = juce::jlimit (0, delayNames.size() - 1, juce::roundToInt (value ("delaydiv")));
 
@@ -318,7 +321,9 @@ void TB303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         smoothOverdrive = overdrive + (smoothOverdrive - overdrive) * smoothCoef;
         smoothDistortion = distortion + (smoothDistortion - distortion) * smoothCoef;
-        y = processDrive (y * 2.0f, smoothOverdrive, smoothDistortion, hiPass, distTone, crushRate);
+        const float dry = y * 2.0f;
+        const float wet = processDrive (dry, smoothOverdrive, smoothDistortion, hiPass, distTone, crushRate);
+        y = dry + driveMix * (wet - dry);
 
         y = std::tanh (y) * ampEnv * volume * (1.0f + (accentOn ? accentAmt * 0.5f : 0.0f));
 
